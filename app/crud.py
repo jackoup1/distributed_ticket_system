@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 from app.models import Ticket
 from app.schemas import TicketCreate
+from app.models import AuditLog
 
 
 def assign_priority(category: str | None) -> str:
@@ -58,3 +59,17 @@ def update_ticket_status(
         db.commit()
         db.refresh(ticket)
     return ticket
+
+
+def log_event(db: Session, request_id: str, service: str, action: str, status: str, payload: str = None):
+    new_log = AuditLog(
+        request_id=request_id,
+        service=service,
+        action=action,
+        status=status,
+        payload=payload
+    )
+    db.add(new_log)
+    db.commit()
+    db.refresh(new_log)
+    return new_log

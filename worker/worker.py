@@ -3,6 +3,7 @@ import time
 import pika
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from app.crud import log_event
 
 from app.models import Ticket
 
@@ -24,9 +25,15 @@ def process_ticket_logic(ticket: Ticket):
 def callback(ch, method, properties, body):
     data = json.loads(body)
     ticket_id = data["ticket_id"]
+    
+    #Extract the UUID passed from the API
+    request_id = data.get("request_id", "UNKNOWN_ID")
 
     db = SessionLocal()
     try:
+        # Track that the message was picked up from RabbitMQ
+        log_event(db, request_id, "WORKER", "TICKET_CONSUMED", "SUCCESS", payload=f"Ticket {ticket_id}")
+
         ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
         if not ticket:
             print(f"Ticket {ticket_id} not found", flush=True)
@@ -37,12 +44,15 @@ def callback(ch, method, properties, body):
         ticket.error_message = None
         db.commit()
         print(f"Ticket {ticket_id} set to processing", flush=True)
+        log_event(db,request_id, "WORKER", "TICKET_PROCESSING", "SUCCESS", payload=f"ticket: {ticket_id}")
 
         process_ticket_logic(ticket)
 
         ticket.status = "completed"
         db.commit()
         print(f"Ticket {ticket_id} completed", flush=True)
+        #LOG
+        log_event(db,request_id,"WORKER","TICKET_PROCESSED","SUCCESS",payload=f"ticket: {ticket_id}")
 
         ch.basic_ack(delivery_tag=method.delivery_tag)
 
@@ -53,6 +63,7 @@ def callback(ch, method, properties, body):
             ticket.error_message = str(e)
             db.commit()
             print(f"Ticket {ticket_id} failed: {str(e)}", flush=True)
+            log_event(db,request_id,"WORKER","TICKET_PROCESSED","FALIURE",payload=str(e))
 
         ch.basic_ack(delivery_tag=method.delivery_tag)
 

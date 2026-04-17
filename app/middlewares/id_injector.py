@@ -1,4 +1,6 @@
 from fastapi import Request
+from app.db import SessionLocal
+from app.crud import log_event
 import uuid
 
 
@@ -9,6 +11,11 @@ async def add_request_id(request: Request, call_next):
 
    # Attach to request state so endpoints can access it  
    request.state.request_id = request_id
+   
+   # LOG: RECEIVED
+   db = SessionLocal()
+   log_event(db, request_id, "API", "REQUEST_RECEIVED", "SUCCESS")
+   db.close()
 
    response = await call_next(request)
    

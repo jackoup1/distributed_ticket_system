@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Text, TIMESTAMP, func
+from sqlalchemy import Column, Integer, Text, TIMESTAMP, func, String
 from app.db import Base
 
 
@@ -21,3 +21,15 @@ class Ticket(Base):
         server_default=func.current_timestamp(),
         onupdate=func.current_timestamp(),
     )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    request_id = Column(String(50), index=True)
+    service = Column(String(50))                # "API" or "Worker"
+    action = Column(String(50))                 # "RECEIVED", "AUTHENTICATED", "QUEUED", etc.
+    status = Column(String(50))                 # "SUCCESS" or "FAILURE"
+    payload = Column(Text, nullable=True)       # Optional: Store extra info
+    timestamp = Column(TIMESTAMP, server_default=func.current_timestamp())

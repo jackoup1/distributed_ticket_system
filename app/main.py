@@ -3,7 +3,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from app.routes import authRouter, ticketsRouter
-from app.middlewares import id_injector, auth
+from app.middlewares import id_injector
+from app.utils import auth
 
 
 app = FastAPI(title="Support Ticket Processing Platform")
@@ -19,10 +20,6 @@ app.include_router(
    dependencies=[Depends(auth.isAuthenticated)],
    tags=["tickets"]
 )
-
-
-
-
 
 @app.get("/")
 def root():
