@@ -25,5 +25,5 @@ def isAuthenticated(request: Request, authorization: str = Header(None), db: Ses
       return payload
    
    except:
-      log_event(db,request.state.request_id,"API", "AUTHENTICATED","SUCCESS",payload=f'INVALID TOKEN')
+      log_event(db,request.state.request_id,"API", "AUTHENTICATED","FALIURE",payload=f'INVALID TOKEN')
       raise HTTPException(status_code=401, detail="Unauthorized Invalid token")
