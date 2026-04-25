@@ -1,29 +1,53 @@
-from fastapi import Request,  HTTPException, Depends, Header
+from fastapi import Depends, Header, HTTPException, Request
+from jose import JWTError, jwt
 from sqlalchemy.orm import Session
-import os
-from jose import jwt
-from app.crud import log_event
+
+from app.config import HASHING_ALGORITHM, SECRET_KEY
+from app.crud import log_state
 from app.db import get_db
 
 
+def isAuthenticated(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    request_id = getattr(request.state, "request_id", "UNKNOWN_ID")
 
-def isAuthenticated(request: Request, authorization: str = Header(None), db: Session = Depends(get_db)):
+    if not authorization or not authorization.startswith("Bearer "):
+        log_state(
+            db=db,
+            request_id=request_id,
+            state="FAILED",
+            service_name="API-AUTH",
+            status="failure",
+            source="client",
+            details="Missing Bearer token",
+        )
+        raise HTTPException(status_code=401, detail="Unauthorized: missing Bearer token")
 
-   if not authorization or not authorization.startswith("Bearer"):
-      raise HTTPException(status_code=401,detail="Unauthorized missing token")
-   
-
-   try:
-      token = authorization.split(" ")[1]
-      payload = jwt.decode(token, os.getenv("SECRET_KEY"), algorithms=[os.getenv("HASHING_ALGORITHM")])
-
-      request.state.user = payload
-
-      #LOG : AUTHENTICATED
-      log_event(db,request.state.request_id,"API", "AUTHENTICATED","SUCCESS",payload=f"User: {payload.get('name')}")
-
-      return payload
-   
-   except:
-      log_event(db,request.state.request_id,"API", "AUTHENTICATED","FALIURE",payload=f'INVALID TOKEN')
-      raise HTTPException(status_code=401, detail="Unauthorized Invalid token")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[HASHING_ALGORITHM])
+        request.state.user = payload
+        log_state(
+            db=db,
+            request_id=request_id,
+            state="AUTHENTICATED",
+            service_name="API-AUTH",
+            status="success",
+            source="client",
+            details=f"User: {payload.get('name') or payload.get('sub')}",
+        )
+        return payload
+    except JWTError as exc:
+        log_state(
+            db=db,
+            request_id=request_id,
+            state="FAILED",
+            service_name="API-AUTH",
+            status="failure",
+            source="client",
+            details=f"Invalid token: {exc}",
+        )
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid token")

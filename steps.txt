@@ -1,0 +1,60 @@
+1) من فولدر المشروع شغّل:
+
+docker compose down -v --remove-orphans
+
+docker compose up --build
+
+2) اتأكد إن HTTPS شغال:
+
+curl -k -i https://localhost/health
+
+3) اتأكد إن Load Balancing شغال:
+
+PowerShell:
+for ($i=1; $i -le 15; $i++) { curl.exe -k -i https://localhost/health | findstr /I "x-api-instance" }
+
+Linux/macOS:
+for i in {1..15}; do curl -k -s -i https://localhost/health | grep -i "x-api-instance"; done
+
+4) هات JWT token:
+
+PowerShell:
+$token = (curl.exe -k -s https://localhost/login/menna | ConvertFrom-Json).access_token
+
+Linux/macOS:
+TOKEN=$(curl -k -s https://localhost/login/menna | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+
+5) ابعت task:
+
+curl -k -i -X POST https://localhost/task -H "Content-Type: application/json" -H "Authorization: Bearer <TOKEN>" -d '{"requester_name":"Menna","requester_email":"menna@example.com","title":"Cannot login","description":"Login page fails","category":"technical"}'
+
+6) شوف database states:
+
+docker exec -it ticket_postgres psql -U postgres -d support_system -c "SELECT request_id, state, service_name, status, source, timestamp FROM request_states ORDER BY id;"
+
+7) شوف RabbitMQ:
+
+http://localhost:15672
+username: guest
+password: guest
+
+8) Rate limit:
+
+for ($i=1; $i -le 40; $i++) { curl.exe -k -s -o NUL -w "%{http_code}`n" https://localhost/health }
+
+9) HTTP Wireshark mode:
+
+cp nginx/nginx.conf nginx/nginx-https.backup.conf
+cp nginx/nginx-http.conf nginx/nginx.conf
+docker compose restart nginx
+
+Wireshark filter:
+tcp.port == 80
+
+10) HTTPS Wireshark mode:
+
+cp nginx/nginx-https.backup.conf nginx/nginx.conf
+docker compose restart nginx
+
+Wireshark filter:
+tcp.port == 443

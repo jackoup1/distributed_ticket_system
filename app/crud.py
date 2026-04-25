@@ -1,7 +1,9 @@
 from sqlalchemy.orm import Session
-from app.models import Ticket
+
+from app.models import AuditLog, RequestState, Ticket
 from app.schemas import TicketCreate
-from app.models import AuditLog
+
+REQUIRED_STATES = {"RECEIVED", "AUTHENTICATED", "QUEUED", "CONSUMED", "PROCESSED", "FAILED"}
 
 
 def assign_priority(category: str | None) -> str:
@@ -24,8 +26,9 @@ def assign_team(category: str | None) -> str:
     return "General Support"
 
 
-def create_ticket(db: Session, ticket: TicketCreate) -> Ticket:
+def create_ticket(db: Session, ticket: TicketCreate, request_id: str) -> Ticket:
     db_ticket = Ticket(
+        request_id=request_id,
         requester_name=ticket.requester_name,
         requester_email=ticket.requester_email,
         title=ticket.title,
@@ -49,6 +52,17 @@ def get_tickets(db: Session):
     return db.query(Ticket).order_by(Ticket.id.asc()).all()
 
 
+def get_audit_logs(db: Session, limit: int = 100):
+    return db.query(AuditLog).order_by(AuditLog.id.desc()).limit(limit).all()
+
+
+def get_request_states(db: Session, request_id: str | None = None, limit: int = 100):
+    query = db.query(RequestState).order_by(RequestState.id.asc())
+    if request_id:
+        query = query.filter(RequestState.request_id == request_id)
+    return query.limit(limit).all()
+
+
 def update_ticket_status(
     db: Session, ticket_id: int, status: str, error_message: str | None = None
 ):
@@ -61,15 +75,61 @@ def update_ticket_status(
     return ticket
 
 
-def log_event(db: Session, request_id: str, service: str, action: str, status: str, payload: str = None):
-    new_log = AuditLog(
+def log_event(
+    db: Session,
+    request_id: str,
+    service_name: str,
+    action: str,
+    status: str,
+    source: str,
+    payload: str | None = None,
+):
+    log = AuditLog(
         request_id=request_id,
-        service=service,
+        service_name=service_name,
         action=action,
         status=status,
-        payload=payload
+        source=source,
+        payload=payload,
     )
-    db.add(new_log)
+    db.add(log)
     db.commit()
-    db.refresh(new_log)
-    return new_log
+    db.refresh(log)
+    return log
+
+
+def log_state(
+    db: Session,
+    request_id: str,
+    state: str,
+    service_name: str,
+    status: str,
+    source: str,
+    details: str | None = None,
+):
+    if state not in REQUIRED_STATES:
+        raise ValueError(f"Invalid request state: {state}")
+
+    row = RequestState(
+        request_id=request_id,
+        state=state,
+        service_name=service_name,
+        status=status,
+        source=source,
+        details=details,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    # Every state transition is also an audit log entry.
+    log_event(
+        db=db,
+        request_id=request_id,
+        service_name=service_name,
+        action=state,
+        status=status,
+        source=source,
+        payload=details,
+    )
+    return row
